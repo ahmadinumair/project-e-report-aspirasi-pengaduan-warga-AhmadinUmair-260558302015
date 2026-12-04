@@ -9,6 +9,8 @@ use App\Models\Laporan;
 use App\Models\User;
 use App\Services\ComplaintManager;
 use Database\Seeders\AdminSeeder;
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -395,5 +397,50 @@ class EReportTest extends TestCase
         $this->seed(AdminSeeder::class);
         $this->assertSame('warga', $user->fresh()->role);
         $this->assertTrue(Hash::check('Password123!', $user->fresh()->password));
+    }
+
+    public function test_database_seeder_creates_demo_accounts_and_reports_without_duplicates(): void
+    {
+        config([
+            'ereport.admin_email' => 'admin@ereport.test',
+            'ereport.admin_password' => 'UniqueAdminPassword123!',
+        ]);
+        $this->seed(DatabaseSeeder::class);
+        $admin = User::where('email', 'admin.demo@ereport.test')->firstOrFail();
+        $citizen = User::where('email', 'warga.demo@ereport.test')->firstOrFail();
+
+        $this->assertSame('admin', $admin->role);
+        $this->assertTrue(Hash::check('AdminDemo123!', $admin->password));
+        $this->assertSame('warga', $citizen->role);
+        $this->assertTrue(Hash::check('WargaDemo123!', $citizen->password));
+        $this->assertDatabaseCount('users', 3);
+        $this->assertDatabaseCount('laporans', 3);
+        $this->assertDatabaseHas('laporans', [
+            'pelapor_id' => $citizen->id,
+            'judul' => 'Sampah menumpuk di dekat taman',
+            'status' => 'proses',
+        ]);
+
+        $this->seed(DatabaseSeeder::class);
+
+        $this->assertDatabaseCount('users', 3);
+        $this->assertDatabaseCount('laporans', 3);
+    }
+
+    public function test_demo_seeder_rejects_production_environment(): void
+    {
+        $this->app->detectEnvironment(fn (): string => 'production');
+
+        try {
+            app(DemoSeeder::class)->run();
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Data demo hanya boleh dibuat di lingkungan lokal atau testing.', $exception->getMessage());
+            $this->assertDatabaseCount('users', 0);
+            $this->assertDatabaseCount('laporans', 0);
+
+            return;
+        }
+
+        $this->fail('The demo seeder should reject production environments.');
     }
 }
